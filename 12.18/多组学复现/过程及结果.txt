@@ -1,0 +1,19 @@
+多组学拟南芥复现
+
+【输入数据】
+  G/                                                						SNP 二值矩阵（26369 个 MAF>0.05 SNP × 383 材料）
+  GSE80744_TPM_383_accessions_loge_plus1.csv        转录组 ln(TPM+1)
+  M/                                              						  gbM 矩阵（mCG/mCHG/mCHH 各 26369 列，合并版 79107 列）
+  Phenotype_value_383_common_accessions_2017_Grimm.csv   6 性状表型（383 材料）
+  Test.txt / CVFs.csv                            					   306 训练 / 77 测试划分、5 折 CV 分组
+
+单组学原始数据建模
+  脚本：ML_functions.py + ML_regression.py
+  内容：转录组 RF/rrBLUP 六性状；gbM 六性状 RF 全跑通
+  结果：test PCC：FLT 0.643（论文： 0.657）、RBN 0.127（<0.2）、SL 0.021（≈0）
+
+
+相似矩阵构建
+  脚本：01_build_matrices.py  			  算 pCor/eCor/mCor/K 四个 383×383 矩阵
+            03_make_model_input.py  		生成建模输入（383 行 × 306 特征列）
+  产出：相似矩阵/输出/ 下 6 个 csv

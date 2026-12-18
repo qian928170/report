@@ -1,0 +1,76 @@
+GP-WAITER流程与结果——PH株高（Hgt）
+
+一、现有结果（n=100）
+1. rrBLUP
+结果：0.8146±0.0071，论文0.815
+参数：R包rrBLUP::mixed.solve(y,Z)
+
+2. XGBoost
+结果：0.8211±0.0073，论文0.812
+参数：objective=reg:squarederror，max_depth=6，min_child_weight=3，eta=0.05，nrounds=100
+	   max_depth、min_child_weight、n_estimators=100在Supplementary.Table1范围内，eta未列出
+
+3. LightGBM 3.3.5
+结果：0.8223±0.0071，论文0.800
+100折范围：最小0.8069，最大0.8412
+20组均值：0.8180~0.8252（最高第3组0.8252，最低第1组0.8180）
+参数：learning_rate=0.1，num_leaves=21，min_data_in_leaf=5，max_depth=10，n_rounds=100，objective=regression，seed=0；
+调参：Supplementary Table1范围内随机搜索，按内部验证r选优；内部验证r=0.8143	固定n_rounds=100
+
+4. SVR
+结果：正在调参
+
+5. GP-WAITER
+状态：排查中
+现有：修复单态SNP问题后R1_F1=0.7013，R1_F2=0.7033
+
+
+结论：rrBLUP、XGBoost、LightGBM三个基线都达到或略高于论文值，说明质控、Beagle填充、表型对齐、100折划分均正确
+
+
+
+二、重要输入文件
+原始输入：
+~/re-GP/glyma.Wm82.gnm2.div.Song_Hyten_2015.vcf			原始基因型，20087样本×42291SNP
+~/re-GP/data.csv：表型，20506行×27列							样本ID=Acid，目标性状PH=Hgt，ND/空值为缺失
+soybean_qc.bed/.bim/.fam									已做过--geno 0.2 --maf 0.01的中间bfile（20087样本×39878SNP）
+keep_chr_snp.txt												只保留真染色体SNP的位点名单（剔除线粒体mtDNA和零散scaffold）
+common_ids.txt												CSV与VCF的共同样本ID（单列，16960个）
+
+最终产物：
+soybean_qc_chr.bed/.bim/.fam								39707SNP×20084样本
+soybean_ph.bed/.bim/.fam									39707SNP×14460样本（PH分析集：有Hgt表型的样本）
+soybean_ph_imputed.bed/.bim/.fam							39707SNP×14460样本（Beagle 5.4填充后，无缺失，样本顺序与fam一致）
+ph_pheno_aligned.csv										表型14460行，行序严格等于soybean_ph.fam（ID,Hgt）
+data/PH_gen.txt												模型基因型输入，14460行×39707列，逗号分隔，编码1/0/-1，无表头无ID
+data/PH_pheno.csv											模型表型输入，14460行单列，无表头，行序=fam（训练时再除以100）
+
+
+
+三、筛选与处理要点
+第1步筛选真染色体SNP+样本/位点质控
+命令：
+plink --allow-extra-chr \
+--bfile soybean_qc \
+--extract keep_chr_snp.txt \
+--mind 0.2 \（之前忽略了，导致样本多一个，SNP多俩）
+--maf 0.01 \
+--geno 0.2 \
+--make-bed --out soybean_qc_chr
+说明：只保留真染色体上的SNP；剔除样本缺失率>20%的3个样本，并在20084个样本上重新判定MAF<1%，再剔除2个边缘SNP。
+
+其余处理（简记）：
+按data.csv的Hgt列（按列名定位，不写死列号）保留表型非缺失样本，并按fam顺序对齐表型（ph_pheno_aligned.csv，14460行）。
+Beagle 5.4填充缺失基因型，再转回bfile并核对样本顺序。
+导出模型输入：0/1/2→1/0/-1，逗号分隔，第一列就是基因型（不是ID）。
+
+
+
+四、踩坑记录：单态SNP的假权重300（已修复）
+现象：未处理单态位点时第1组5折r=0.6883/0.7232/0.5389/0.6833/0.5391，部分折验证r掉到0、loss约等于表型方差（模型退化成输出常数）
+根因：某折训练集内基因型全相同的SNP（单态、零方差）与EMMAX协变量的截距列共线→GLS奇异→t值极大→p下溢为0→w=-log10(1e-300)=300→模型第一步l0=w*x，这些位点方差是普通SNP的几百倍→BatchNorm把其余位点信号压成1/300→Tanh饱和→输出常数
+修法：训练前统计该折训练集内零方差SNP，把其权重置0
+
+五、下一步
+1.SVR调参完成后提交
+2.GP-WAITER的5个诊断对照出结果
